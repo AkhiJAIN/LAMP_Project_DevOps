@@ -1,0 +1,91 @@
+---
+- name: Deploy Voting Application
+  hosts: all
+  become: yes
+
+  tasks:
+
+    - name: Install required packages
+      apt:
+        update_cache: yes
+        name:
+          - apache2
+          - mysql-server
+          - php
+          - php-mysql
+          - python3-pymysql
+        state: present
+
+
+    - name: Start Services
+      service:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+      loop:
+        - apache2
+        - mysql
+
+
+    - name: Ensure mysql_native_password plugin is enabled
+      lineinfile:
+        path: /etc/mysql/mysql.conf.d/mysqld.cnf
+        insertafter: '^\[mysqld\]'
+        line: 'mysql_native_password=ON'
+
+
+    - name: Restart mysql to apply plugin change
+      service:
+        name: mysql
+        state: restarted
+
+
+    - name: Create database
+      community.mysql.mysql_db:
+        name: voting
+        state: present
+        login_unix_socket: /var/run/mysqld/mysqld.sock
+
+
+    - name: Copy database schema file
+      copy:
+        src: ../database/database.sql
+        dest: /tmp/database.sql
+
+
+    - name: Import database schema
+      community.mysql.mysql_db:
+        name: voting
+        state: import
+        target: /tmp/database.sql
+        login_unix_socket: /var/run/mysqld/mysqld.sock
+
+
+    - name: Remove old mysql user
+      community.mysql.mysql_user:
+        name: voteuser
+        host: localhost
+        state: absent
+        login_unix_socket: /var/run/mysqld/mysqld.sock
+
+
+    - name: Create mysql user
+      community.mysql.mysql_user:
+        name: voteuser
+        host: localhost
+        password: password123
+        priv: "voting.*:ALL"
+        state: present
+        login_unix_socket: /var/run/mysqld/mysqld.sock
+
+
+    - name: Copy Application
+      copy:
+        src: ../application/
+        dest: /var/www/html/
+
+
+    - name: Restart Apache
+      service:
+        name: apache2
+        state: restarted
